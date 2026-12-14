@@ -119,6 +119,14 @@ struct LocalSettingsView: View {
                 } footer: {
                     Text("Record, transcribe, and search from Shortcuts, Siri, or an Action button.")
                 }
+
+                Section {
+                    NavigationLink {
+                        AcknowledgementsView()
+                    } label: {
+                        Label("Acknowledgements", systemImage: "doc.text")
+                    }
+                }
             }
             .scrollContentBackground(.hidden)
             .scrollDismissesKeyboard(.interactively)

@@ -40,6 +40,15 @@ struct MacSettingsView: View {
                     MacPrivateCloudComputeStatusView()
                 }
             }
+            Section("Acknowledgements") {
+                ForEach(ThirdPartyNotice.all) { notice in
+                    DisclosureGroup {
+                        ThirdPartyNoticeView(notice: notice)
+                    } label: {
+                        Text(verbatim: notice.name)
+                    }
+                }
+            }
         }
         .formStyle(.grouped)
         .frame(width: 520, height: 500)

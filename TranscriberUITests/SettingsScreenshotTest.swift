@@ -27,6 +27,22 @@ final class SettingsScreenshotTest: XCTestCase {
     }
 
     @MainActor
+    func testAcknowledgements() throws {
+        let app = XCUIApplication()
+        app.launch()
+        let settings = app.tabBars.buttons.element(boundBy: 2)
+        if settings.waitForExistence(timeout: 5) { settings.tap() }
+        let link = app.buttons["Acknowledgements"]
+        for _ in 0..<6 where !link.isHittable { app.swipeUp() }
+        saveShot(app, name: "settings_acknowledgements_link")
+        XCTAssertTrue(link.isHittable)
+        link.tap()
+        XCTAssertTrue(app.staticTexts["Copyright (c) 2024 argmax, inc."].waitForExistence(timeout: 5)
+            || app.links["ThinkingOrbs 1.1.0"].waitForExistence(timeout: 1))
+        saveShot(app, name: "acknowledgements")
+    }
+
+    @MainActor
     private func saveShot(_ app: XCUIApplication, name: String) {
         let shot = app.screenshot()
         let url = URL(fileURLWithPath: "/tmp/\(name).png")
