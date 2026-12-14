@@ -96,4 +96,17 @@ struct VocabularyCorrectionTests {
         #expect(TranscriptionVocabulary.correcting(input, terms: terms)
             == "OP10A uses DHCP, OP20s and OP10s are off, see the AVEVA log.")
     }
+
+    /// 2026-12-11 meeting: "OPC UA" was a built-in term but built-ins never
+    /// reached correction, and fuzzy matching skips multi-word terms.
+    @Test func builtInAliasesFixOPCUAWithoutTouchingWords() {
+        let lines = TranscriptionTerminology.builtInAliasLines
+        let input = "the UPC UA server, UBC UA side, the UBCA link, the OPCA server and opc ua. UPC students went up."
+        #expect(TranscriptionVocabulary.correcting(input, terms: lines)
+            == "the OPC UA server, OPC UA side, the OPC UA link, the OPC UA server and OPC UA. UPC students went up.")
+    }
+
+    @MainActor @Test func activeLinesIncludeBuiltInAliases() {
+        #expect(TranscriptionTerminology.activeVocabularyLines.contains(where: { $0.hasPrefix("OPC UA:") }))
+    }
 }

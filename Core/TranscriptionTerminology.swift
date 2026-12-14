@@ -106,6 +106,15 @@ enum TranscriptionTerminology {
         "Siemens", "Fanuc", "Heidenhain", "Beckhoff", "Profinet", "Modbus"
     ]
 
+    /// Mishearings of built-in terms that are safe to replace everywhere:
+    /// multi-word or letter codes that are not words in any language the app
+    /// transcribes. Applied verbatim, like a user's aliases; built-ins never
+    /// take part in fuzzy correction (it would rewrite ordinary words).
+    /// Seen in a 42 min meeting (2026-12-11): UPC UA ×4, UBC UA, UBCA, OPCA.
+    nonisolated static let builtInAliasLines: [String] = [
+        "OPC UA: UPC UA, UBC UA, UPC-UA, UBC-UA, OPC-UA, UBCA, OPCA"
+    ]
+
     // MARK: - Reading entries
 
     /// All known terms: user vocabulary lines joined with their stats, then
@@ -159,7 +168,7 @@ enum TranscriptionTerminology {
     /// AI review must use these, not `TranscriptionVocabulary.terms`.
     static var activeVocabularyLines: [String] {
         let disabled = Set(loadStats().filter { $0.value.state == .disabled }.keys)
-        let lines = TranscriptionVocabulary.terms
+        let lines = TranscriptionVocabulary.terms + builtInAliasLines
         guard !disabled.isEmpty else { return lines }
         return lines.filter { !disabled.contains(normalize(parseLine($0).canonical)) }
     }
