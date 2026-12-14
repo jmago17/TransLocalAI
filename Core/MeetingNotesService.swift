@@ -11,6 +11,7 @@ enum MeetingNotesError: LocalizedError {
     case emptyTranscript
     case incompleteExtract(part: Int)
     case invalidOutput(stage: String)
+    case privateCloudComputeFailed(String)
 
     var errorDescription: String? {
         switch self {
@@ -18,6 +19,7 @@ enum MeetingNotesError: LocalizedError {
         case .emptyTranscript: "The transcript is empty."
         case .incompleteExtract(let part): "Could not extract meeting notes from part \(part). Try again."
         case .invalidOutput(let stage): "The on-device model returned invalid or overly long notes at \(stage). Nothing was saved; try again."
+        case .privateCloudComputeFailed(let reason): "Private Cloud Compute could not create the notes (\(reason)), and the on-device model could not either. Nothing was saved; try again later."
         }
     }
 }
@@ -64,6 +66,10 @@ enum MeetingNotesService {
         guard let task = SecTaskCreateFromSelf(nil) else { return false }
         let value = SecTaskCopyValueForEntitlement(task, privateCloudComputeEntitlement as CFString, nil)
         return (value as? Bool) == true
+        #elseif targetEnvironment(simulator)
+        // Simulator builds are signed ad hoc, never with the managed PCC
+        // entitlement: respond would trap there.
+        return false
         #else
         guard Bundle.main.object(forInfoDictionaryKey: privateCloudComputeInfoKey) as? Bool == true else {
             return false
@@ -116,6 +122,7 @@ enum MeetingNotesService {
         if #available(iOS 27, macOS 27, *), prefersPrivateCloudCompute, hasPrivateCloudComputeEntitlement {
             let cloudModel = PrivateCloudComputeLanguageModel()
             if cloudModel.isAvailable, !cloudModel.quotaUsage.isLimitReached {
+                let cloudError: Error
                 do {
                     return try await generateWithPrivateCloudCompute(
                         from: clean,
@@ -128,6 +135,17 @@ enum MeetingNotesService {
                 } catch {
                     // Any PCC failure (network, quota, service, or a session
                     // GenerationError) falls back to the on-device model.
+                    cloudError = error
+                }
+                do {
+                    return try await generateOnDevice(from: clean, title: title, instructions: instructions, onProgress: onProgress)
+                } catch is CancellationError {
+                    throw CancellationError()
+                } catch {
+                    // The on-device model rejects long meetings far more often
+                    // than PCC fails; report the cloud failure, which is the
+                    // one the user can act on (network, quota).
+                    throw MeetingNotesError.privateCloudComputeFailed(cloudError.localizedDescription)
                 }
             }
         }

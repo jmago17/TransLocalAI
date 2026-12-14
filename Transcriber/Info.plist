@@ -2,8 +2,6 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<key>ITSAppUsesNonExemptEncryption</key>
-	<false/>
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
 		<string>com.josumartinez.transcriber.transcription</string>
@@ -19,6 +17,8 @@
 			</array>
 		</dict>
 	</array>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>This app needs access to the microphone to record audio for transcription.</string>
 	<key>NSServices</key>
@@ -28,6 +28,8 @@
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>This app uses speech recognition to transcribe your audio files.</string>
 	<key>NSSupportsLiveActivities</key>
+	<true/>
+	<key>TLPrivateCloudComputeEntitled</key>
 	<true/>
 	<key>UIBackgroundModes</key>
 	<array>

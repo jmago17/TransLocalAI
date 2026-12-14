@@ -108,11 +108,12 @@ extension MeetingNotesStrategyTests {
     }
 
     // Regression for audit C1 (2026-11-17): a missing provisioning profile
-    // used to count as "entitled", and PCC's respond traps without it. The
-    // iOS target declares neither the entitlement nor the Info.plist opt-in.
-    @Test func iOSNeverAssumesThePrivateCloudComputeEntitlement() {
-        #if os(iOS)
-        #expect(Bundle.main.object(forInfoDictionaryKey: MeetingNotesService.privateCloudComputeInfoKey) == nil)
+    // used to count as "entitled", and PCC's respond traps without it. Since
+    // 2026-12-14 the iOS target declares the entitlement, but a simulator
+    // build is never signed with it and must not claim it.
+    @Test func simulatorNeverAssumesThePrivateCloudComputeEntitlement() {
+        #if os(iOS) && targetEnvironment(simulator)
+        #expect(Bundle.main.object(forInfoDictionaryKey: MeetingNotesService.privateCloudComputeInfoKey) as? Bool == true)
         #expect(!MeetingNotesService.hasPrivateCloudComputeEntitlement)
         #expect(!MeetingNotesService.willUsePrivateCloudCompute)
         #endif
