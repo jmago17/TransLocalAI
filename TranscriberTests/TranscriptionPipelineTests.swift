@@ -137,6 +137,8 @@ struct TranscriptionTerminologyTests {
         A line without a timestamp.
         """
         let blocks = TranscriptPlayerView.parseBlocks(from: text)
+        let malformed = TranscriptPlayerView.parseBlocks(from: "[9223372036854775807:00:00] Text")
+        #expect(malformed.first?.time == nil)
         #expect(blocks.count == 3)
         #expect(blocks[0].time == 5)
         #expect(blocks[0].text == "Welcome to the meeting.")
@@ -230,7 +232,7 @@ struct TranscriptionRobustnessTests {
         #expect(kept.map(\.text) == ["It's on the bottom.", "Vale, vale, adelante.", "Vale, vale, adelante."])
     }
 
-    @Test func rewordedEchoOfOnePhraseIsKeptOnce() {
+    @Test func rewordedLinesArePreserved() {
         let lines = [
             "¿Esta es la pregunta?", "Esta es la pregunta.", "Si yo le hago la pregunta, igual iré a la pregunta.",
             "En principio, este es la pregunta.", "A ver, ahora nos vamos a dar la pregunta.", "Vale, seguimos.",
@@ -240,10 +242,7 @@ struct TranscriptionRobustnessTests {
             "Lo vemos en la reunión.", "Lo cerramos en la reunión.", "Y lo apuntamos en la reunión."
         ]
         let segments = lines.enumerated().map { TranscriptSegments.Segment(start: Double($0.offset) * 3, end: Double($0.offset) * 3 + 3, text: $0.element) }
-        #expect(TranscriptSegments.dropEchoedSegments(segments).map(\.text) == [
-            "¿Esta es la pregunta?", "Vale, seguimos.", "Ahora vamos a ir a la esta.", "Otra cosa.",
-            "Lo vemos en la reunión.", "Lo cerramos en la reunión.", "Y lo apuntamos en la reunión."
-        ])
+        #expect(TranscriptSegments.dropRepeatedSegments(segments).map(\.text) == lines)
     }
 
     @Test func strayLanguagesAreTheOnesWithNoRealShare() {
@@ -270,5 +269,19 @@ struct TranscriptionRobustnessTests {
         // A transcript in two scripts is left alone.
         let mixed = [segment(0, 1, "hola qué tal"), segment(1, 2, "Спасибо большое")]
         #expect(WhisperDecodingSupport.strippingStrayScripts(mixed).map(\.text) == mixed.map(\.text))
+    }
+
+    @Test func failedRetryKeepsOriginalAndThirdLanguage() {
+        typealias W = WhisperDecodingSupport
+        let input = [W.Segment(start: 0, end: 50, text: "uno", language: "es"),
+                     W.Segment(start: 50, end: 80, text: "two", language: "en"),
+                     W.Segment(start: 80, end: 100, text: "hiru", language: "eu")]
+        #expect(W.spokenLanguages(input) == ["es", "en", "eu"])
+        let spoken = ["es", "en"]
+        #expect(W.replacingStray(input, with: [], range: 80...100, spoken: spoken) == nil)
+        #expect(W.replacingStray(input, with: [input[0]], range: 80...100, spoken: spoken) == nil)
+        let valid = W.Segment(start: 80, end: 100, text: "three", language: "en")
+        let updated = W.replacingStray(input, with: [valid], range: 80...100, spoken: spoken)
+        #expect(updated?.last?.text == "three")
     }
 }

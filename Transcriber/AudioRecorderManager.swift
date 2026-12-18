@@ -355,7 +355,9 @@ enum RecordingRecovery {
     /// Creates library entries for pending recordings that are not the one
     /// in progress. Returns how many were recovered.
     @discardableResult
-    static func recover(into context: ModelContext) -> Int {
+    static func recover(into library: ModelContext) -> Int {
+        let context = ModelContext(library.container)
+        context.autosaveEnabled = false
         let active = AudioRecorderManager.shared.currentRecordingURL?.lastPathComponent
         var recovered = 0
         for entry in PendingRecordings.entries where entry.fileName != active {
@@ -364,17 +366,22 @@ enum RecordingRecovery {
                 continue
             }
             let fileName = entry.fileName
-            let existing = (try? context.fetchCount(FetchDescriptor<Transcription>(
+            // The UI can still be retrying its own save after a failed stop.
+            // Neither duplicate that row nor clear its mark before it commits.
+            if library.insertedModelsArray.contains(where: {
+                ($0 as? Transcription)?.audioFileURL == fileName
+            }) { continue }
+            guard let existing = try? context.fetchCount(FetchDescriptor<Transcription>(
                 predicate: #Predicate { $0.audioFileURL == fileName }
-            ))) ?? 0
+            )) else { continue }
             if existing > 0 {
                 PendingRecordings.remove(fileName: fileName)
                 continue
             }
-            let duration = audioDuration(url: url)
+            guard let duration = readableDuration(url: url) else { continue }
             guard duration >= 0.5 else {
                 // Nothing usable was captured.
-                try? FileManager.default.removeItem(at: url)
+                do { try FileManager.default.removeItem(at: url) } catch { continue }
                 PendingRecordings.remove(fileName: fileName)
                 continue
             }
@@ -392,15 +399,19 @@ enum RecordingRecovery {
                 PendingRecordings.remove(fileName: fileName)
                 recovered += 1
             } catch {
-                // Keep the mark; next launch retries.
+                context.rollback() // Keep the mark; next launch retries.
             }
         }
         return recovered
     }
 
     static func audioDuration(url: URL) -> TimeInterval {
-        guard let file = try? AVAudioFile(forReading: url) else { return 0 }
+        readableDuration(url: url) ?? 0
+    }
+
+    private static func readableDuration(url: URL) -> TimeInterval? {
+        guard let file = try? AVAudioFile(forReading: url), file.length >= 0 else { return nil }
         let sampleRate = file.fileFormat.sampleRate
-        return sampleRate > 0 ? Double(file.length) / sampleRate : 0
+        return sampleRate.isFinite && sampleRate > 0 ? Double(file.length) / sampleRate : nil
     }
 }

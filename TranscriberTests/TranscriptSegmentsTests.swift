@@ -210,4 +210,23 @@ struct TranscriptSegmentsTests {
         let blocks = body.trimmingCharacters(in: .newlines).components(separatedBy: "\n\n").map { Substring($0) }
         try validateCueBlocks(blocks, separator: ".", numbered: false, duration: duration)
     }
+
+    @Test func unsafeTimestampsAreRejected() {
+        for input in ["[9223372036854775807:00]", "[-1:01]", "[00:60]", "[1::02]", "[99999999999999:00:00]"] {
+            #expect(TranscriptSegments.parseStamped(input) == nil)
+        }
+    }
+
+    @Test func equalStartsKeepBothLines() {
+        let cues = TranscriptSegments.cues(transcript: "[00:01] Uno\n[00:01] Dos", timings: [], duration: 5)
+        #expect(TranscriptSegments.srt(cues).contains("Uno Dos"))
+        #expect(TranscriptSegments.vtt(cues).contains("Uno Dos"))
+    }
+
+    @Test func similarNamesRemainDistinct() {
+        let names = ["Ana", "Luis", "Lola", "Juan"]
+        let lines = names.enumerated().map { Segment(start: Double($0.offset)*5, end: Double($0.offset)*5+4,
+                                                    text: "El responsable de compras es " + $0.element) }
+        #expect(TranscriptSegments.tidy(lines) == lines)
+    }
 }

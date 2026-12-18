@@ -77,6 +77,12 @@ struct RecordingRecoveryTests {
         let context = try makeContext()
         context.insert(Transcription(title: "Saved", transcriptionText: "", language: "multilingual",
                                      duration: 1, audioFileURL: name, engineUsed: ""))
+        RecordingRecovery.recover(into: context)
+        #expect(PendingRecordings.entries.contains { $0.fileName == name })
+        let persisted = try ModelContext(context.container).fetchCount(FetchDescriptor<Transcription>(
+            predicate: #Predicate { $0.audioFileURL == name }
+        ))
+        #expect(persisted == 0)
         try context.save()
 
         RecordingRecovery.recover(into: context)
@@ -119,5 +125,24 @@ struct RecordingRecoveryTests {
             predicate: #Predicate { $0.audioFileURL == name }
         ))
         #expect(count == 0)
+    }
+
+    @Test func unreadableRecordingSurvivesUntilRetry() throws {
+        let name = "recovery-test-\(UUID().uuidString).caf"
+        defer { cleanUp([name]) }
+        let url = AudioFileManager.shared.audioDirectory.appendingPathComponent(name)
+        try Data("invalid CAF".utf8).write(to: url)
+        PendingRecordings.add(fileName: name, title: "Retry", startDate: Date())
+        let context = try makeContext()
+        RecordingRecovery.recover(into: context)
+        #expect(FileManager.default.fileExists(atPath: url.path))
+        #expect(PendingRecordings.entries.contains { $0.fileName == name })
+        _ = try writeRecording(named: name, seconds: 1)
+        RecordingRecovery.recover(into: context)
+        RecordingRecovery.recover(into: context)
+        let count = try ModelContext(context.container).fetchCount(FetchDescriptor<Transcription>(
+            predicate: #Predicate { $0.audioFileURL == name }
+        ))
+        #expect(count == 1)
     }
 }

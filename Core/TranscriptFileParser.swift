@@ -1,6 +1,6 @@
 import Foundation
 
-enum TranscriptFileParser {
+nonisolated enum TranscriptFileParser {
     enum ParseError: LocalizedError {
         case unreadable
         var errorDescription: String? { "The selected file does not contain a readable transcript." }

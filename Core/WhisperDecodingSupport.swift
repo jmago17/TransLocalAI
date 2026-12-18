@@ -295,8 +295,12 @@ nonisolated enum WhisperDecodingSupport {
     /// wherever both exist (it was decoded with stricter settings), keep
     /// recovered text only where it genuinely fills a hole.
     static func merge(primary: [Segment], recovered: [Segment], gap: ClosedRange<Double>? = nil) -> [Segment] {
-        guard !recovered.isEmpty else { return primary.sorted { $0.start < $1.start } }
-        var result = primary
+        (primary + acceptedRecovery(primary: primary, recovered: recovered, gap: gap))
+            .sorted { $0.start < $1.start }
+    }
+
+    private static func acceptedRecovery(primary: [Segment], recovered: [Segment], gap: ClosedRange<Double>?) -> [Segment] {
+        var result: [Segment] = []
         for candidate in recovered {
             let trimmed = candidate.text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty else { continue }
@@ -317,7 +321,28 @@ nonisolated enum WhisperDecodingSupport {
             guard !isRepetitionLoop(trimmed) else { continue }
             result.append(Segment(start: candidate.start, end: candidate.end, text: trimmed, language: candidate.language))
         }
-        return result.sorted { $0.start < $1.start }
+        return result
+    }
+
+    /// Commit only when every displaced segment has a usable replacement.
+    static func replacingStray(_ original: [Segment], with candidates: [Segment],
+                               range: ClosedRange<Double>, spoken: [String]) -> [Segment]? {
+        let eligible = candidates.filter { range.contains(($0.start + $0.end) / 2) }
+        guard !eligible.isEmpty else { return nil }
+        var displaced: [Segment] = []
+        let kept = original.filter { segment in
+            guard let language = segment.language, !spoken.contains(language),
+                  range.contains(segment.start), segment.end <= range.upperBound else { return true }
+            displaced.append(segment)
+            return false
+        }
+        let accepted = acceptedRecovery(primary: kept, recovered: eligible, gap: range)
+        guard !displaced.isEmpty, !accepted.isEmpty,
+              displaced.allSatisfy({ old in
+                  let middle = (old.start + old.end) / 2
+                  return accepted.contains { $0.start <= middle && middle <= $0.end }
+              }) else { return nil }
+        return (kept + accepted).sorted { $0.start < $1.start }
     }
 
     /// True when a segment is one short phrase repeated 3+ times — the classic
@@ -520,14 +545,16 @@ nonisolated enum WhisperDecodingSupport {
         // Stray languages: only without a fixed language, where Whisper
         // chooses one per window. Each stray stretch is decoded again in the
         // languages the recording is really in and the likelier one is kept;
-        // a stretch that then comes back empty was noise.
+        // failed or empty retries leave the original intact.
         var redecodedLanguageRanges = 0
         if language == nil {
-            let spoken = Array(spokenLanguages(segments).prefix(2))
+            let spoken = spokenLanguages(segments)
             for range in strayLanguageRanges(segments, spoken: spoken).prefix(gapPolicy.maxRetries) {
+                try Task.checkCancellation()
                 var best: (segments: [Segment], score: Float)?
                 if let slice = try? await extractSlice(from: audioURL, range: range) {
-                    for candidate in spoken {
+                    for candidate in spoken.prefix(2) {
+                        if Task.isCancelled { break }
                         guard let sliceResults = try? await whisper.transcribe(
                             audioPath: slice.url.path, decodeOptions: makeOptions(language: candidate, profile: profile)
                         ) else { continue }
@@ -540,14 +567,17 @@ nonisolated enum WhisperDecodingSupport {
                     }
                     try? FileManager.default.removeItem(at: slice.url)
                 }
-                segments.removeAll { segment in
-                    guard let segmentLanguage = segment.language, !spoken.contains(segmentLanguage) else { return false }
-                    return segment.start >= range.lowerBound - 0.01 && segment.start <= range.upperBound
-                }
-                segments = merge(primary: segments, recovered: best?.segments ?? [], gap: range)
+                try Task.checkCancellation()
+                guard let best, let updated = replacingStray(segments, with: best.segments,
+                                                             range: range, spoken: spoken) else { continue }
+                segments = updated
                 redecodedLanguageRanges += 1
             }
-            segments = strippingStrayScripts(segments)
+            let cleaned = strippingStrayScripts(segments)
+            for index in segments.indices {
+                if let language = segments[index].language, !spoken.contains(language) { continue }
+                if TranscriptSegments.hasSpokenContent(cleaned[index].text) { segments[index] = cleaned[index] }
+            }
         }
         if redecodedLanguageRanges > 0 {
             logger.info("Stray-language stretches decoded again: \(redecodedLanguageRanges)")

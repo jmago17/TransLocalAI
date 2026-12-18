@@ -38,7 +38,7 @@ if let retidy = env["BENCH_RETIDY"], !retidy.isEmpty {
         guard parts.count >= 3, let start = Double(parts[0]), let end = Double(parts[1]) else { return nil }
         return TranscriptSegments.Segment(start: start, end: end, text: parts[2])
     }
-    let kept = TranscriptSegments.dropEchoedSegments(segments)
+    let kept = TranscriptSegments.dropRepeatedSegments(segments)
     let keptStarts = Set(kept.map(\.start))
     for segment in segments {
         print("\(keptStarts.contains(segment.start) ? " " : "X") \(TranscriptSegments.stamp(segment.start)) \(segment.text)")

@@ -315,21 +315,17 @@ struct TranscriptPlayerView: View {
     /// Splits "[mm:ss] text" / "[h:mm:ss] text" transcript lines into blocks.
     /// Untimestamped lines are carried as their own blocks (no seek target).
     static func parseBlocks(from text: String) -> [Block] {
-        let pattern = #/^\[(?:(\d+):)?(\d{1,2}):(\d{2})\]\s*(.*)$/#
         var blocks: [Block] = []
         for (index, line) in text.components(separatedBy: .newlines).enumerated() {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
             guard !trimmed.isEmpty else { continue }
-            if let match = trimmed.firstMatch(of: pattern) {
-                let hours = match.1.flatMap { Double($0) } ?? 0
-                let minutes = Double(match.2) ?? 0
-                let seconds = Double(match.3) ?? 0
-                let time = hours * 3600 + minutes * 60 + seconds
+            if let (seconds, content) = TranscriptSegments.parseStamped(trimmed) {
+                let time = Double(seconds)
                 blocks.append(Block(
                     id: index,
                     time: time,
                     timestampLabel: Self.format(time),
-                    text: String(match.4)
+                    text: content
                 ))
             } else {
                 blocks.append(Block(id: index, time: nil, timestampLabel: nil, text: trimmed))
@@ -343,7 +339,7 @@ struct TranscriptPlayerView: View {
         let h = total / 3600
         let m = (total % 3600) / 60
         let s = total % 60
-        return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%02d:%02d", m, s)
+        return h > 0 ? String(format: "%lld:%02d:%02d", h, m, s) : String(format: "%02d:%02d", m, s)
     }
 
     static func rateLabel(_ value: Float) -> String {

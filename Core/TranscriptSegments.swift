@@ -34,14 +34,14 @@ nonisolated enum TranscriptSegments {
     /// Drops empty and punctuation-only segments, splits segments longer
     /// than `maxSegmentSeconds`, and merges very short ones into a neighbour.
     /// The only words it drops are hallucination loops (`collapseLoops`,
-    /// `dropRepeatedSegments`, `dropEchoedSegments`); every other word
+    /// `dropRepeatedSegments`); every other word
     /// survives, in order.
     static func tidy(_ segments: [Segment]) -> [Segment] {
         let kept = segments
             .map { Segment(start: $0.start, end: max($0.end, $0.start), text: collapseLoops(collapseWhitespace($0.text))) }
             .filter { hasSpokenContent($0.text) }
             .sorted { $0.start < $1.start }
-        return mergeShort(dropEchoedSegments(dropRepeatedSegments(kept)).flatMap(splitLong))
+        return mergeShort(dropRepeatedSegments(kept).flatMap(splitLong))
     }
 
     // MARK: - Hallucination loops
@@ -98,6 +98,7 @@ nonisolated enum TranscriptSegments {
             let key = segments[index].text.split(separator: " ").map(loopKey).filter { !$0.isEmpty }
             var end = index + 1
             while end < segments.count,
+                  segments[end].start - segments[end - 1].end <= mergeGapSeconds,
                   segments[end].text.split(separator: " ").map(loopKey).filter({ !$0.isEmpty }) == key {
                 end += 1
             }
@@ -106,45 +107,6 @@ nonisolated enum TranscriptSegments {
                 result.append(contentsOf: segments[index + 1..<end])
             }
             index = end
-        }
-        return result
-    }
-
-    static let echoRunLength = 4
-
-    /// Four or more lines in a row that end in the same two words, or all
-    /// hold the same three-word run, are one phrase the decoder keeps
-    /// rewording ("¿Esta es la pregunta?", "En principio, este es la
-    /// pregunta." …): keep the first.
-    static func dropEchoedSegments(_ segments: [Segment]) -> [Segment] {
-        let keys = segments.map { $0.text.split(separator: " ").map(loopKey).filter { !$0.isEmpty } }
-        func trigrams(_ words: [String]) -> Set<[String]> {
-            guard words.count >= 3 else { return [] }
-            return Set((0...words.count - 3).map { Array(words[$0..<$0 + 3]) })
-        }
-        var result: [Segment] = []
-        var index = 0
-        while index < segments.count {
-            let ending = Array(keys[index].suffix(2))
-            var sameEnding = index + 1
-            while ending.count == 2, sameEnding < segments.count, Array(keys[sameEnding].suffix(2)) == ending {
-                sameEnding += 1
-            }
-            var shared = trigrams(keys[index])
-            var sameRun = index + 1
-            while sameRun < segments.count {
-                let next = shared.intersection(trigrams(keys[sameRun]))
-                if next.isEmpty { break }
-                shared = next
-                sameRun += 1
-            }
-            let end = max(sameEnding, sameRun)
-            result.append(segments[index])
-            if end - index < echoRunLength {
-                index += 1
-            } else {
-                index = end
-            }
         }
         return result
     }
@@ -350,7 +312,9 @@ nonisolated enum TranscriptSegments {
 
         var byStamp: [Int: [Timing]] = [:]
         for timing in timings.sorted(by: { $0.start < $1.start }) {
-            byStamp[Int(max(0, timing.start)), default: []].append(timing)
+            guard timing.start.isFinite, timing.end.isFinite, timing.start >= 0,
+                  timing.start < Double(Int.max) else { continue }
+            byStamp[Int(timing.start), default: []].append(timing)
         }
 
         var timed: [Segment] = lines.map { line in
@@ -362,7 +326,17 @@ nonisolated enum TranscriptSegments {
             let start = Double(line.stamp)
             return Segment(start: start, end: start + estimatedSeconds(for: line.text), text: collapseWhitespace(line.text))
         }
-        timed.sort { $0.start < $1.start }
+        // Group equal starts before clipping each cue to its successor.
+        var grouped: [Segment] = []
+        for segment in timed.sorted(by: { $0.start < $1.start }) {
+            if let last = grouped.last, last.start == segment.start {
+                grouped[grouped.count - 1].text += " " + segment.text
+                grouped[grouped.count - 1].end = max(last.end, segment.end)
+            } else {
+                grouped.append(segment)
+            }
+        }
+        timed = grouped
 
         let limit = duration > 0 ? duration : .infinity
         var cues: [Cue] = []
@@ -385,10 +359,16 @@ nonisolated enum TranscriptSegments {
     static func parseStamped(_ line: String) -> (Int, String)? {
         guard line.hasPrefix("["), let close = line.firstIndex(of: "]") else { return nil }
         let inside = line[line.index(after: line.startIndex)..<close]
-        let parts = inside.split(separator: ":").map { Int($0) }
-        guard (2...3).contains(parts.count), parts.allSatisfy({ $0 != nil }) else { return nil }
-        let values = parts.compactMap { $0 }
-        let seconds = values.reduce(0) { $0 * 60 + $1 }
+        let parts = inside.split(separator: ":", omittingEmptySubsequences: false)
+        guard (2...3).contains(parts.count) else { return nil }
+        var seconds = 0
+        for (index, part) in parts.enumerated() {
+            guard !part.isEmpty, part.allSatisfy({ $0.isASCII && $0.isNumber }),
+                  let value = Int(part), index == 0 || value < 60,
+                  value <= Int.max / 1000,
+                  seconds <= (Int.max / 1000 - value) / 60 else { return nil }
+            seconds = seconds * 60 + value
+        }
         let text = line[line.index(after: close)...].trimmingCharacters(in: .whitespaces)
         return (seconds, text)
     }
@@ -446,11 +426,11 @@ nonisolated enum TranscriptSegments {
 
     /// HH:MM:SS,mmm (SRT) or HH:MM:SS.mmm (WebVTT).
     static func timecode(_ seconds: Double, separator: String) -> String {
-        let totalMilliseconds = Int((max(0, seconds) * 1000).rounded())
+        guard let totalMilliseconds = Int(exactly: (max(0, seconds) * 1000).rounded()) else { return "00:00:00" + separator + "000" }
         let hours = totalMilliseconds / 3_600_000
         let minutes = (totalMilliseconds % 3_600_000) / 60_000
         let secs = (totalMilliseconds % 60_000) / 1000
         let milliseconds = totalMilliseconds % 1000
-        return String(format: "%02d:%02d:%02d%@%03d", hours, minutes, secs, separator, milliseconds)
+        return String(format: "%02lld:%02d:%02d%@%03d", hours, minutes, secs, separator, milliseconds)
     }
 }

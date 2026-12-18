@@ -12,3 +12,7 @@ Estado, pendientes y lo no verificado: `estado.md`.
 2026-11-24: tramos en idioma ajeno (menos del 5 % del tiempo) se retranscriben en los idiomas del audio; líneas-eco colapsadas. HiTZ bilingüe eu-es evaluado y descartado (pierde la mitad de las palabras fuera del Parlamento); no repetir sin modelo nuevo.
 2026-12-14: OPC UA corregido con alias integrados (los `builtInTerms` nunca entraban en la corrección). PCC para notas en iOS en la rama `pcc-ios`, sin fusionar: falta activar el entitlement gestionado en el App ID.
 2026-12-14: avisos MIT de ThinkingOrbs y WhisperKit en Ajustes → Acknowledgements (iOS y Mac); un test vigila que sigan a la versión fijada.
+
+2026-12-17 · Auditoría diferencial de 4ff9353 en `docs/auditoria-2026-12-17.md`. Ocho hallazgos pendientes, sin cambios de código. Pérdidas por eco y marcas repetidas reproducidas en Swift sin modelos ni CloudKit. Prioridad al borrado de CAF por error de lectura. Sin build ni suite completa.
+
+2026-12-17 · Implementadas las ocho correcciones de `docs/auditoria-2026-12-17.md`. Recuperación aislada, marcas seguras, subtítulos sin líneas perdidas, reintentos conservadores de Whisper, edición protegida e importación en segundo plano en Mac. Retirado el filtro de eco parcial por falsos positivos. 106/106 pruebas en iPhone 18 Pro simulado, sin sondas MeetingNotesProbeTests ni UI. Mac compila sin firma. Pendiente comprobar UI, CloudKit, iPhone y si aumenta el relleno en audio real. Sin commit ni push.
